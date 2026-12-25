@@ -11,11 +11,12 @@ from rich.prompt import Prompt, Confirm
 from rich.table import Table
 from rich.text import Text
 from rich import box
-
+from rich import print
 from langchain_groq import ChatGroq
 from langchain.tools import tool
 from langchain_core.messages import HumanMessage, ToolMessage
 from tavily import TavilyClient
+from langchain.agents import create_agent
 
 
 console = Console()
@@ -96,121 +97,30 @@ llm = ChatGroq(
     max_tokens=500
 )
 
-tools = {
-    "get_weather": get_weather,
-    "get_news": get_news
-}
-
-llm_with_tool = llm.bind_tools(
-    [get_weather, get_news]
+agent=create_agent(
+    llm,
+    tools=[get_news,get_weather],
+    system_prompt="you are a helpful city agent assistance"
 )
 
+print("   @@@@@@@@@@@@@@@@@    CITY AGENT  @@@@@@@@@@@@@@@@@@@@@@@")
+print("Type exit to quit")
 
-# -------------------- TERMINAL UI --------------------
-
-messages = []
-
-console.print()
-
-console.print(
-    Panel(
-        Text("CITY INTELLIGENCE SYSTEM", justify="center",
-             style="bold cyan"),
-        subtitle="[dim]AI Powered Weather & News Assistant[/dim]",
-        border_style="cyan",
-        box=box.DOUBLE
-    )
-)
-
-console.print("[dim]Ask anything about a city's weather or latest news.[/dim]")
-console.print("[dim]Type 'exit' to close the application.[/dim]\n")
-
-
-# -------------------- MAIN LOOP --------------------
+chat_history = []
 
 while True:
-
-    user_input = Prompt.ask("[bold green]YOU[/bold green]")
-
-    if user_input.lower().strip() == "exit":
-        console.print(
-            Panel("[bold yellow]Thank you for using City Intelligence System![/bold yellow]",
-                  border_style="yellow")
-        )
+    user_input = input("YOU: ").strip()
+    if user_input.lower() == "exit":
         break
-
-    if not user_input.strip():
+    if not user_input:
         continue
 
-    messages.append(HumanMessage(content=user_input))
+    chat_history.append(HumanMessage(content=user_input))
 
-    while True:
+    result = agent.invoke({
+        "messages": chat_history
+    })
 
-        with console.status("[bold cyan]Agent is thinking...[/bold cyan]"):
-            result = llm_with_tool.invoke(messages)
+    chat_history = result["messages"]
 
-        messages.append(result)
-
-        if not result.tool_calls:
-
-            console.print(
-                Panel(
-                    str(result.content),
-                    title="[bold magenta]AI AGENT[/bold magenta]",
-                    border_style="magenta",
-                    padding=(1, 2)
-                )
-            )
-            break
-
-        for tool_call in result.tool_calls:
-
-            tool_name = tool_call["name"]
-            tool_args = tool_call["args"]
-
-            console.print()
-
-            console.print(
-                Panel(
-                    f"[bold cyan]Tool:[/bold cyan] {tool_name}\n"
-                    f"[bold cyan]Arguments:[/bold cyan] {tool_args}",
-                    title="[bold yellow]TOOL REQUEST[/bold yellow]",
-                    border_style="yellow"
-                )
-            )
-
-            confirm = Confirm.ask(
-                "[bold yellow]Approve tool execution?[/bold yellow]",
-                default=False
-            )
-
-            if not confirm:
-
-                tool_result = "Tool execution denied by user."
-
-                console.print("[bold red]Tool execution denied.[/bold red]")
-
-            else:
-
-                try:
-                    with console.status(
-                        f"[bold green]Executing {tool_name}...[/bold green]"
-                    ):
-                        tool_result = tools[tool_name].invoke(tool_args)
-
-                    console.print(
-                        f"[bold green]✓ {tool_name} executed successfully[/bold green]"
-                    )
-
-                except Exception as e:
-                    tool_result = f"Tool execution failed: {str(e)}"
-                    console.print(f"[bold red]✗ {tool_result}[/bold red]")
-
-            messages.append(
-                ToolMessage(
-                    content=str(tool_result),
-                    tool_call_id=tool_call["id"]
-                )
-            )
-
-    console.print()
+    print("BOT:", chat_history[-1].content)
